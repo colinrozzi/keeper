@@ -1,0 +1,18 @@
+[package]
+name = "keeper-actor"
+version = "0.1.0"
+edition = "2021"
+description = "keeper's root actor: starts each app on its list, and starts it again when it dies"
+
+[workspace]
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+packr-guest = "0.24"
+theater-guest = { git = "https://github.com/colinrozzi/theater", branch = "main" }
+
+[profile.release]
+opt-level = "s"
+lto = true
