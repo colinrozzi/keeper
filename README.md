@@ -4,7 +4,7 @@ Keeps an ntwk machine's long-lived apps up: one Theater runtime per machine, wit
 starts each app on its list and starts it again when it dies. So at least one node of each kind of
 state machine is always up here, and a one-shot command always has someone to sync with.
 
-Status: a design.
+Status: a first version, with one app: an agent runner (ntwk-agents).
 
 ```text
 keeper (one runtime per machine; launchd or systemd starts it)
@@ -13,13 +13,138 @@ keeper (one runtime per machine; launchd or systemd starts it)
        └── tickets-app       node + tickets core          (ntwk-tickets, later)
 ```
 
-- **The list** names packages, not commands: each app's root wasm (from its flake), its home, its
-  grant, and its setup. The host registers each as a built-in, and the apps may spawn only those
-  (`built_in_only`).
-- **Restarts** come from the lifecycle monitor, with backoff; after too many quick deaths the keeper
-  stops trying and says so. Each app's root restarts its own children, as now.
-- **Natively in Theater:** apps run as actors, not processes, with Theater's permissions and each
-  actor's chain. They don't talk to each other, for now.
-- **Managing it:** the keeper holds `inspect` and `mutate` over its tree, and answers `keeper ls`
-  (each app: up or down, restarts, since when), `keeper restart <app>`, `keeper events <app>`.
-- **One per machine:** it locks its folder, like a node store.
+Apps run as actors, not processes, with Theater's permissions and each actor's chain. They don't talk
+to each other: nothing tells one of another.
+
+## Using it
+
+```sh
+./build.sh                                     # target/release/keeper; needs nix, nothing else
+mkdir -p ~/.local/share/keeper/packages ~/.config/keeper
+nix build github:colinrozzi/ntwk-agents#app -o ~/.local/share/keeper/packages/agents
+cp examples/keep.toml ~/.config/keeper/        # and read it
+
+keeper run                    # keep the apps on the list up, until stopped
+keeper ls [--json]            # each app: up or down, for how long, restarts, why
+keeper restart agents         # stop it if it's up, and start it
+keeper events agents          # what's happened to it lately: its root's chain, and the keeper's part
+```
+
+It replaces an `ntwk-agents runner` you run by hand. Stop that first: they'd have the same home, which
+is locked, and until it's free `keeper ls` shows the app `waiting`, and takes it up when it is.
+Agents in tmux outlive either. Terminals and one-shot commands find the runner in
+`$NTWK_PEERS/agents`, as before.
+
+The keeper's folder is `$KEEPER_HOME`, or `~/.local/share/keeper`: its lock, so there's one keeper; its
+socket; and where each app syncs. Keys and peers are ntwk's: `$NTWK_KEYS`, `$NTWK_PEERS`.
+
+### The list
+
+`~/.config/keeper/keep.toml`, or `--list <file>`. [examples/keep.toml](examples/keep.toml) has a runner's
+whole entry. For each `[app.<name>]`:
+
+- `package`: its root's wasm, and `spawns`, the packages that may spawn, by name, each a `.wasm` beside
+  it. The runtime has these built in, and nothing in it can spawn anything else (`built_in_only`).
+  One runtime has one package by a name, so two apps with different `ntwk-node`s are refused.
+- `home`: its folder. The keeper locks `<home>/lock`, as an app's own host does.
+- `sync`: where it syncs. Left out, it's a free port, kept from one run to the next.
+- `setup`: the export to call on every start, and its arguments: text, or a file's text
+  (`{ file = "..." }`, from the package's folder).
+- `peers`: how it finds its kind on this machine: the folder in `$NTWK_PEERS` it's listed in while it's
+  up, and the interface whose `add-peer` and `tick` are called.
+- `[[app.<name>.handler]]` and `permission_policy`: its grant, as in a Theater manifest. A handler that
+  isn't here is denied it.
+
+`{home}`, `{sync}` and `{hostname}` are filled in, in `args` and the handlers. The keeper reads the list
+and the packages once: to change either, start it again.
+
+`[restarts]`, for all of them, by default:
+
+```toml
+[restarts]
+quick_seconds = 60          # a death this soon after a start is a quick one
+give_up_after = 5           # this many in a row, and it's `given up`, until `keeper restart`
+first_wait_seconds = 1      # the wait before starting it again, doubled for each quick death after one
+most_wait_seconds = 60
+```
+
+### launchd
+
+`keeper plist` prints a launchd agent that runs this keeper at login, and again if it ends. It has your
+PATH as it is now, since launchd's own has no tmux, git or claude in it, and the agents a runner starts
+get it from the keeper. To install it:
+
+```sh
+keeper plist > ~/Library/LaunchAgents/ntwk.keeper.plist
+launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/ntwk.keeper.plist
+launchctl bootout gui/$(id -u)/ntwk.keeper          # to stop it for good
+```
+
+```xml
+<dict>
+  <key>Label</key><string>ntwk.keeper</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/Users/you/work/keeper/target/release/keeper</string>
+    <string>run</string>
+    <string>--list</string>
+    <string>/Users/you/.config/keeper/keep.toml</string>
+  </array>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key><string>/Users/you/.nix-profile/bin:/usr/bin:/bin</string>
+  </dict>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <key>AbandonProcessGroup</key><true/>      <!-- leave tmux, and the agents in it, running -->
+  <key>StandardOutPath</key><string>/Users/you/.local/share/keeper/log</string>
+  <key>StandardErrorPath</key><string>/Users/you/.local/share/keeper/log</string>
+</dict>
+```
+
+## How it works
+
+- **Starting an app** is spawning its root and calling its setup, both by the keeper actor, so it can do
+  it again by itself. The host only reads the list, and hands it over once.
+- **When a root dies**, the keeper hears it on the root's chain (the lifecycle monitor). Theater doesn't
+  stop a dead actor's children, and here they'd hold the app's store and port, so the keeper follows
+  every spawn in its runtime to know whose each actor is, and stops what's left of the app first.
+- **An app's root restarts its own children**, as without a keeper. If it gives up on one it should die,
+  or it looks up when it isn't: ntwk-agents' does.
+- **Discovery** is ntwk-syncer's `discover`, from the host, once for each root: when a root dies its
+  app is taken off the peers list, and it's listed again, at the same address, with the next.
+- **Grants**: the keeper actor has what all the apps need together, as Theater lets an actor grant only
+  what it has, and `inspect` and `mutate` over its runtime. Each app gets its own part.
+- **`events`** are kept by the keeper actor, the last 200 for each app; Theater keeps none itself. The
+  host's peer calls, every two seconds, are counted, not listed.
+- **The socket** is `sock` in the keeper's folder, which only you can open.
+
+```
+actor/     the keeper actor: keeper.pact, its interface; lib.rs; show.rs, a chain's events in a line
+src/       the host: list.rs, the list; lib.rs, the runtime, homes and discovery; socket.rs; main.rs
+examples/  keep.toml
+tests/     a keeper with ntwk-agents' app, real tmux on a socket of the test's own, and test homes
+```
+
+## Building
+
+```sh
+./build.sh                                        # target/release/keeper
+nix build                                         # the same, in result/bin/
+nix develop .#test -c cargo test --release        # the tests, after ./build.sh
+```
+
+ntwk's and Theater's crates are git dependencies, pinned by the Cargo.locks, and ntwk's wasms, which its
+host crates embed, come from its flake, pinned by flake.lock at the same revision (checked). The tests'
+app and commands are ntwk-agents' flake's. `tools/update-deps.sh` takes the newest of them all.
+
+To change ntwk, Theater or ntwk-agents with it, checked out beside this repo:
+
+```sh
+tools/local-deps.sh on                            # whichever of ../ntwk and ../theater are there
+./build.sh
+nix develop .#test $(tools/local-deps.sh args) -c cargo test --release
+tools/local-deps.sh off
+```
+
+It works as in ntwk-agents (see its README). ntwk-agents is then `../ntwk-agents` as git tracks it.
