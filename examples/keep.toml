@@ -1,0 +1,52 @@
+# What keeper keeps up. The app's packages are ntwk-agents' flake's: put them where this says with
+#   nix build github:colinrozzi/ntwk-agents#app -o ~/.local/share/keeper/packages/agents
+
+# An agent runner, as `ntwk-agents runner` is
+[app.agents]
+# its root, and the packages that spawns, each a .wasm beside it
+package = "~/.local/share/keeper/packages/agents/agents-app.wasm"
+spawns = ["ntwk-node", "agent-core", "agent-runner"]
+# where its files go. `ntwk-agents runner` uses the same: only one of them at a time can
+home = "~/.local/share/ntwk-agents/runner"
+
+# Called on every start. Its name, its tmux socket ("": tmux's own), where agents' workspaces go
+# ("": beside their repos; else a full path), and what its node runs with
+[app.agents.setup]
+call = "ntwk:agents/app.setup"
+args = ["{home}", "{sync}", "{hostname}", "", "", { file = "ntwk-node.toml" }]
+
+# Listed in $NTWK_PEERS/agents while it's up, so terminals and one-shot commands find it
+[app.agents.peers]
+interface = "ntwk:agents/peers"
+folder = "agents"
+
+# Its grant, as in a Theater manifest. What isn't here it doesn't have
+[app.agents.permission_policy.runtime]
+type = "restrict"
+config = { children = true, built_in_only = true }
+
+[[app.agents.handler]]
+type = "self"
+[[app.agents.handler]]
+type = "rpc"
+[[app.agents.handler]]
+type = "message-server"
+[[app.agents.handler]]
+type = "random"
+[[app.agents.handler]]
+type = "lifecycle"
+[[app.agents.handler]]
+type = "runtime"
+[[app.agents.handler]]
+type = "filesystem"
+path = "{home}"
+[[app.agents.handler]]
+type = "keys"
+keys = ["ntwk-me", "ntwk-runner"]
+[[app.agents.handler]]
+type = "tcp"
+allowed_listen = ["{sync}"]
+[[app.agents.handler]]
+type = "process"
+allowed_programs = ["tmux", "test", "git", "rmdir"]
+inherit_env = true
