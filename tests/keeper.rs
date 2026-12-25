@@ -231,7 +231,15 @@ async fn the_commands() {
     until_names(&k, &ALL).await;
 
     // the first root's life and the second's, and what the keeper did between
-    tokio::time::sleep(Duration::from_secs(3)).await;
+    // until a counted call has come more than once: a busy machine may take a while to tick twice,
+    // and a call that came once is listed, not counted
+    for _ in 0..40 {
+        let events: Value = serde_json::from_str(&w.ask(&["events", "agents", "--json"]).await).unwrap();
+        if events.as_array().unwrap().iter().any(|e| e["times"].as_u64() > Some(1)) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(500)).await;
+    }
     let events = w.ask(&["events", "agents"]).await;
     for what in ["ntwk:agents/app.setup(", "theater:simple/runtime.spawn(", "ended: stopped", "keeper    asked to restart it", "keeper    up", "ntwk:agents/peers: calls from the keeper's host, answered"] {
         assert!(events.contains(what), "{what}: {events}");

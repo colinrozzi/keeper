@@ -97,11 +97,11 @@
         "ntwk": "ntwk_2"
       },
       "locked": {
-        "lastModified": 1798166157,
+        "lastModified": 1798167906,
         "narHash": "sha256-jaJ1XCK8R+W4ZW/gn8aKlm3U8eb9Oyp7eJX+tz1KM6Q=",
         "owner": "colinrozzi",
         "repo": "ntwk-agents",
-        "rev": "f185fa45f59e67afe526cdf33e3fbcf634a6fd27",
+        "rev": "7629652569eb9a65f25c7c9e24e36608259ad938",
         "type": "github"
       },
       "original": {
