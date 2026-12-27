@@ -42,7 +42,8 @@ type = "filesystem"
 path = "{home}"
 [[app.agents.handler]]
 type = "keys"
-keys = ["ntwk-me", "ntwk-runner"]
+# yours, the runner's, and its node's own, which that names itself (ntwk's docs/NODE-KEYS.md)
+keys = ["ntwk-me", "ntwk-runner", "ntwk-node-*"]
 [[app.agents.handler]]
 type = "tcp"
 allowed_listen = ["{sync}"]
