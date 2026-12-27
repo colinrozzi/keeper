@@ -74,11 +74,11 @@
         "nixpkgs": "nixpkgs"
       },
       "locked": {
-        "lastModified": 1798163129,
-        "narHash": "sha256-ffJZQH46G1TZjR4fqwNdoV4TnlOxySMBpO2shWb8GLk=",
+        "lastModified": 1798386379,
+        "narHash": "sha256-kyy0YFG86WOF/TonPRh8DyNszW6Pp2gs6TOPU++uLvo=",
         "owner": "colinrozzi",
         "repo": "ntwk",
-        "rev": "dc1d0ff46c8e5a4675921a8aa104c3e3293b6aa8",
+        "rev": "f5c23965eea63bccb2ebf42ad058705fcd2e7957",
         "type": "github"
       },
       "original": {
@@ -97,11 +97,11 @@
         "ntwk": "ntwk_2"
       },
       "locked": {
-        "lastModified": 1798167906,
-        "narHash": "sha256-jaJ1XCK8R+W4ZW/gn8aKlm3U8eb9Oyp7eJX+tz1KM6Q=",
+        "lastModified": 1798384477,
+        "narHash": "sha256-X9nMDWDvIxuJfTSu+CZqA1J0AzyUv9Uv1hpc5DDhGYA=",
         "owner": "colinrozzi",
         "repo": "ntwk-agents",
-        "rev": "7629652569eb9a65f25c7c9e24e36608259ad938",
+        "rev": "f2f0a1017a885bf6140b84aa2af8002427785c56",
         "type": "github"
       },
       "original": {

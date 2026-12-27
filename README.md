@@ -54,6 +54,8 @@ whole entry. For each `[app.<name>]`:
   up, and the interface whose `add-peer` and `tick` are called.
 - `[[app.<name>.handler]]` and `permission_policy`: its grant, as in a Theater manifest. A handler that
   isn't here is denied it.
+  An app with a node of ntwk's needs `ntwk-node-*` among its `keys`, for the key that node makes itself
+  (ntwk's docs/NODE-KEYS.md). Without it such an app doesn't start, and `keeper ls` says so.
 
 `{home}`, `{sync}` and `{hostname}` are filled in, in `args` and the handlers. The keeper reads the list
 and the packages once: to change either, start it again.

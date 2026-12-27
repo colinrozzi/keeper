@@ -390,3 +390,56 @@ async fn the_binary_stops_cleanly_and_a_killed_one_leaves_no_stale_peer() {
     assert!(two.0.wait().unwrap().success());
     assert!(w.listed().is_empty() && !w.at("keeper/sock").exists());
 }
+
+/// The example's grant covers what ntwk's node asks for: an app can't spawn it with less
+#[test]
+fn the_example_grants_what_a_node_needs() {
+    let keys = |blocks: &toml::Value| -> Vec<String> {
+        let block = blocks.as_array().unwrap().iter().find(|h| h["type"].as_str() == Some("keys")).expect("a keys block");
+        block["keys"].as_array().unwrap().iter().map(|k| k.as_str().unwrap().to_string()).collect()
+    };
+    let node: toml::Value = toml::from_str(ntwk_host::NODE_MANIFEST).unwrap();
+    let example: toml::Value = toml::from_str(include_str!("../examples/keep.toml")).unwrap();
+    let granted = keys(&example["app"]["agents"]["handler"]);
+    for asked in keys(&node["handler"]) {
+        assert!(granted.contains(&asked), "{asked}: {granted:?}");
+    }
+}
+
+/// ntwk's node, of the revision this is built with, as an app of its own: it makes its key through
+/// the keeper's grant, and has the same one when it's started again
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_node_has_the_same_key_when_its_started_again() {
+    let w = World::new("node", "");
+    // alone: ntwk-agents' node may be of another ntwk, and a runtime has one package by a name
+    let list = format!(
+        r#"
+        [app.node]
+        package = "{}/ntwk-node.wasm"
+        home = "node"
+        handler = [
+            {{ type = "self" }},
+            {{ type = "message-server" }},
+            {{ type = "filesystem", path = "{{home}}" }},
+            {{ type = "keys", keys = ["ntwk-node-*"] }},
+        ]
+        {QUICKLY}"#,
+        env("NTWK_WASMS")
+    );
+    std::fs::write(w.at("keep.toml"), list).unwrap();
+    let k = w.keeper().await;
+    let key = |root: String| {
+        let actor = k.actor().clone();
+        async move {
+            let node = actor.handle(TheaterId::parse(&root).unwrap()).await.unwrap();
+            format!("{:?}", ntwk_host::call(&node, "ntwk:core/ntwk-node.key", vec![]).await.expect("it has a key"))
+        }
+    };
+    let first = up(&k, "node").await;
+    let was = key(first.root.clone()).await;
+    assert!(was.contains("ntwk-node-") && was.contains("ed25519:"), "{was}");
+
+    kill(&k, &first.root).await;
+    let second = until(&k, "node", "back", |a| a.state == "up" && a.root != first.root).await;
+    assert_eq!(key(second.root).await, was);
+}
