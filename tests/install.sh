@@ -47,7 +47,7 @@ in_it systemctl is-enabled keeper || fail "not enabled"
 
 echo "== killed, it comes back"
 was=$(main_pid)
-in_it kill -9 "$was"
+in_it sh -c "kill -9 $was" # the shell's: Debian's image has no other
 back() { p=$(main_pid) && [ "$p" != 0 ] && [ "$p" != "$was" ] && says_so; }
 until_ok back
 
