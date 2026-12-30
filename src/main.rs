@@ -13,8 +13,15 @@ const USAGE: &str = "usage: keeper run [--list <file>]     keep the apps on the 
        keeper restart <app>           stop it if it's up, and start it
        keeper events <app> [--json]   what's happened to it lately
        keeper plist [--list <file>]   a launchd agent that runs this keeper with your PATH, to stdout
+       keeper version                 which release this is
 
 The list is ~/.config/keeper/keep.toml; the keeper's folder is $KEEPER_HOME, or ~/.local/share/keeper";
+
+/// The release's tag, which its workflow sets. A build of your own has none
+const VERSION: &str = match option_env!("KEEPER_VERSION") {
+    Some(v) => v,
+    None => concat!("v", env!("CARGO_PKG_VERSION"), " (not a release)"),
+};
 
 fn home() -> PathBuf {
     std::env::var_os("KEEPER_HOME").map(PathBuf::from).unwrap_or_else(|| your_home().join(".local/share/keeper"))
@@ -34,6 +41,10 @@ async fn main() -> ExitCode {
         ["events", _] => ask(&args).await.map(|all: Vec<Event>| all.iter().for_each(event)),
         ["plist"] => plist(&list),
         ["plist", "--list", file] => plist(Path::new(file)),
+        ["version" | "--version"] => {
+            println!("{VERSION}");
+            Ok(())
+        }
         ["help" | "--help" | "-h"] => {
             println!("{USAGE}");
             Ok(())

@@ -16,10 +16,52 @@ keeper (one runtime per machine; launchd or systemd starts it)
 Apps run as actors, not processes, with Theater's permissions and each actor's chain. They don't talk
 to each other: nothing tells one of another.
 
+## Installing
+
+On Linux (x86_64, with systemd), a [release](https://github.com/colinrozzi/keeper/releases) and a
+script. No Nix:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/colinrozzi/keeper/main/install.sh | sudo sh
+sudo su - keeper -c 'keeper ls'       # nothing yet: its list has no apps
+sudo journalctl -u keeper
+```
+
+[install.sh](install.sh) gets the binary, checks its sha256 and puts it in `/usr/local/bin`; makes a
+user `keeper`, whose home, `/var/lib/keeper`, has the list, the keys and the apps' files; writes a list
+with no apps in it, `/var/lib/keeper/.config/keeper/keep.toml`, and a systemd unit; and starts it. The
+binary is static, so any distribution will do: it's tested on Debian 11 and Ubuntu 24.04. To add an app,
+put its files in `/var/lib/keeper`, readable by `keeper`, add it to [the list](#the-list), and
+`sudo systemctl restart keeper`.
+
+- Run it again to upgrade. It leaves everything but the binary and the unit as they are. For a named
+  release, or to go back to one: `... | sudo sh -s -- v0.1.0`.
+- `--user you` runs it as you, with your home's list, keys and peers, for an app whose commands you use
+  yourself.
+- To change the unit, `sudo systemctl edit keeper`: the script writes the unit itself anew.
+
+On macOS, only the binary, then [launchd](#launchd): `... | KEEPER_BIN=~/.local/bin sh -s -- --binary-only`.
+
+On NixOS, the binary the same way (`... | sudo sh -s -- --binary-only`), and the rest in
+`configuration.nix`:
+
+```nix
+users.users.keeper = { isSystemUser = true; group = "keeper"; home = "/var/lib/keeper"; createHome = true; useDefaultShell = true; };
+users.groups.keeper = { };
+systemd.services.keeper = {
+  wantedBy = [ "multi-user.target" ];
+  wants = [ "network-online.target" ];
+  after = [ "network-online.target" ];
+  serviceConfig = { User = "keeper"; ExecStart = "/usr/local/bin/keeper run"; Restart = "always"; RestartSec = 5; KillMode = "process"; };
+};
+```
+
+There it writes no list: an empty `/var/lib/keeper/.config/keeper/keep.toml` is one with no apps.
+
 ## Using it
 
 ```sh
-./build.sh                                     # target/release/keeper; needs nix, nothing else
+./build.sh                                     # target/release/keeper; needs nix. Or install a release, above
 mkdir -p ~/.local/share/keeper/packages ~/.config/keeper
 nix build github:colinrozzi/ntwk-agents#app -o ~/.local/share/keeper/packages/agents
 cp examples/keep.toml ~/.config/keeper/        # and read it
@@ -126,6 +168,8 @@ actor/     the keeper actor: keeper.pact, its interface; lib.rs; show.rs, a chai
 src/       the host: list.rs, the list; lib.rs, the runtime, homes and discovery; socket.rs; main.rs
 examples/  keep.toml
 tests/     a keeper with ntwk-agents' app, real tmux on a socket of the test's own, and test homes
+           install.sh, the install on a clean machine, in docker
+install.sh installs a release
 ```
 
 ## Building
@@ -150,3 +194,16 @@ tools/local-deps.sh off
 ```
 
 It works as in ntwk-agents (see its README). ntwk-agents is then `../ntwk-agents` as git tracks it.
+
+## Releasing
+
+Push a tag, `v` and Cargo.toml's version:
+
+```sh
+git tag v0.1.0 && git push origin v0.1.0
+```
+
+[release.yml](.github/workflows/release.yml) runs the tests, builds `keeper-linux-x86_64` (static, with
+musl) and `keeper-darwin-aarch64`, tries the install on Debian 11 and Ubuntu 24.04, and if all of that
+went well makes the release, with each binary's `.sha256`. A pull request does all but the release.
+`tests/install.sh debian:11 <folder>` is the install's test, with docker.
