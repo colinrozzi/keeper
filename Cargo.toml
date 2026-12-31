@@ -26,6 +26,7 @@ theater-handler-lifecycle = { git = "https://github.com/colinrozzi/theater", bra
 theater-handler-filesystem = { git = "https://github.com/colinrozzi/theater", branch = "main" }
 theater-handler-tcp = { git = "https://github.com/colinrozzi/theater", branch = "main" }
 theater-handler-timer = { git = "https://github.com/colinrozzi/theater", branch = "main" }
+theater-handler-http-client = { git = "https://github.com/colinrozzi/theater", branch = "main" }
 theater-handler-runtime = { git = "https://github.com/colinrozzi/theater", branch = "main" }
 theater-handler-process = { git = "https://github.com/colinrozzi/theater", branch = "main" }
 tokio = { version = "1", features = ["full"] }
