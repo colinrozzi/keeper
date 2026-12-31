@@ -368,6 +368,10 @@ async fn a_root_that_gives_up_on_its_core_is_started_afresh() {
     assert_eq!(second.restarts, 1);
     assert!(second.why.contains("panicked") && second.why.contains("not again"), "{second:?}");
     until_names(&k, &ALL).await;
+    // the root was told of each core's end, in bytes: those are counted, not shown
+    let events = k.actor().events("agents").await.unwrap();
+    let told: Vec<_> = events.iter().filter(|e| e.what.contains("handle-actor-event(")).collect();
+    assert!(!told.is_empty() && told.iter().all(|e| e.what.contains(" bytes>")), "{events:#?}");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
