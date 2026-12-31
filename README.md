@@ -160,7 +160,7 @@ launchctl bootout gui/$(id -u)/ntwk.keeper          # to stop it for good
 - **Grants**: the keeper actor has what all the apps need together, as Theater lets an actor grant only
   what it has, and `inspect` and `mutate` over its runtime. Each app gets its own part.
 - **`events`** are kept by the keeper actor, the last 200 for each app; Theater keeps none itself. The
-  host's peer calls, every two seconds, are counted, not listed.
+  host's peer calls, every two seconds, are counted, not listed, unless one fails or the root dies in it.
 - **The socket** is `sock` in the keeper's folder, which only you can open.
 
 ```

@@ -256,6 +256,39 @@ async fn the_commands() {
     assert_eq!(w.cmd(env!("CARGO_BIN_EXE_keeper"), &["what"]).await.status.code(), Some(2));
 }
 
+/// A root stopped in the middle of a peer call may still answer it, and the keeper hears that among
+/// the next root's events. The host's calls are seconds apart: here they're made one after another,
+/// so that each restart comes during one
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_peer_call_a_restart_cuts_into_isnt_listed() {
+    let w = World::new("cut", "");
+    let k = w.keeper().await;
+    for n in 0..5 {
+        let root = up(&k, "agents").await.root;
+        let handle = k.actor().handle(TheaterId::parse(&root).unwrap()).await.unwrap();
+        let (tell, mut ticked) = tokio::sync::watch::channel(0);
+        let calls = tokio::spawn(async move {
+            while ntwk_host::call(&handle, "ntwk:agents/peers.tick", vec![]).await.is_ok() {
+                tell.send_modify(|n| *n += 1);
+            }
+        });
+        tokio::time::timeout(Duration::from_secs(30), ticked.wait_for(|n| *n >= 10)).await.expect("it ticks").unwrap();
+        k.actor().restart("agents").await.unwrap();
+        tokio::time::timeout(Duration::from_secs(30), calls).await.expect("its root is gone").unwrap();
+        // once the old root's end is there, so is all that came before it
+        let mut events = Vec::new();
+        for _ in 0..200 {
+            events = k.actor().events("agents").await.unwrap();
+            if events.iter().any(|e| e.actor == root && e.what.starts_with("ended:")) {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        assert!(events.iter().any(|e| e.actor == root && e.what.starts_with("ended:")), "restart {n}: {events:#?}");
+        assert!(!events.iter().any(|e| e.what.contains("peers.tick")), "restart {n}: counted, not listed: {events:#?}");
+    }
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn too_many_quick_deaths_and_it_stops_until_asked() {
     let w = World::new("loop", QUICKLY);
