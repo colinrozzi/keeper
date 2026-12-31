@@ -1,6 +1,6 @@
 [package]
 name = "keeper"
-version = "0.1.1"
+version = "0.1.2"
 edition = "2021"
 description = "Keeps an ntwk machine's apps up: one Theater runtime, whose root starts each app on a list, and starts it again when it dies"
 
