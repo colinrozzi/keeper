@@ -95,7 +95,9 @@ whole entry. For each `[app.<name>]`:
 - `peers`: how it finds its kind on this machine: the folder in `$NTWK_PEERS` it's listed in while it's
   up, and the interface whose `add-peer` and `tick` are called.
 - `[[app.<name>.handler]]` and `permission_policy`: its grant, as in a Theater manifest. A handler that
-  isn't here is denied it.
+  isn't here is denied it. The handlers an app can have: `self`, `rpc`, `message-server`, `random`,
+  `lifecycle`, `runtime`, `filesystem`, `keys`, `tcp`, `process`, `timer` and `http-client` (with the hosts it
+  may ask, `allowed_hosts`).
   An app with a node of ntwk's needs `ntwk-node-*` among its `keys`, for the key that node makes itself
   (ntwk's docs/NODE-KEYS.md). Without it such an app doesn't start, and `keeper ls` says so.
 

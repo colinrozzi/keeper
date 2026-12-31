@@ -20,7 +20,7 @@ use list::{App, List};
 use ntwk_host::theater;
 use serde::{Deserialize, Serialize};
 use theater::actor::ActorHandle;
-use theater::config::actor_manifest::{FileSystemHandlerConfig, HandlerConfig, ManifestConfig};
+use theater::config::actor_manifest::{FileSystemHandlerConfig, HandlerConfig, HttpClientHandlerConfig, ManifestConfig};
 use theater::config::inheritance::{HandlerInheritance, HandlerPermissionPolicy};
 use theater::config::permissions::RuntimePermissions;
 use theater::handler::HandlerRegistry;
@@ -29,6 +29,7 @@ use theater::messages::{default_init_state, TheaterCommand};
 use theater::pack_bridge::{Value, ValueType};
 use theater::utils::ResourceCache;
 use theater_handler_filesystem::FileSystemHandler;
+use theater_handler_http_client::HttpClientHandler;
 use theater_handler_keys::{KeysHandler, KeysHandlerConfig};
 use theater_handler_lifecycle::LifecycleHandler;
 use theater_handler_message_server::{MessageRouter, MessageServerHandler};
@@ -253,6 +254,7 @@ impl Actor {
         // with no app that has one of these, nowhere and nothing
         registry.register(TcpHandler::new(list.all.tcp.clone().unwrap_or(TcpHandlerConfig { allowed_listen: Some(Vec::new()), allowed_connect: Some(Vec::new()), ..Default::default() })));
         registry.register(ProcessHandler::new(list.all.process.clone().unwrap_or(theater_handler_process::ProcessHandlerConfig { allowed_programs: Some(Vec::new()), inherit_env: false, ..Default::default() })));
+        registry.register(HttpClientHandler::new(HttpClientHandlerConfig { allowed_hosts: list.all.http.iter().cloned().collect() }));
         let runtime = list.packages.iter().fold(RuntimeHandler::new(RuntimeHostConfig {}, Some(TREE)), |r, (name, wasm)| r.with_built_in(name, wasm.clone()));
         registry.register(runtime);
         let tx_rt = tx.clone();

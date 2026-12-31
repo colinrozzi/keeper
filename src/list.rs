@@ -8,13 +8,13 @@ use std::sync::Arc;
 
 use ntwk_host::theater;
 use serde::Deserialize;
-use theater::config::actor_manifest::{FileSystemHandlerConfig, HandlerConfig, ManifestConfig};
+use theater::config::actor_manifest::{FileSystemHandlerConfig, HandlerConfig, HttpClientHandlerConfig, ManifestConfig};
 use theater::config::inheritance::HandlerPermissionPolicy;
 use theater_handler_process::ProcessHandlerConfig;
 use theater_handler_tcp::TcpHandlerConfig;
 
 /// The handlers an app can be granted
-pub const HANDLERS: [&str; 11] = ["self", "rpc", "message-server", "random", "lifecycle", "runtime", "filesystem", "keys", "tcp", "process", "timer"];
+pub const HANDLERS: [&str; 12] = ["self", "rpc", "message-server", "random", "lifecycle", "runtime", "filesystem", "keys", "tcp", "process", "timer", "http-client"];
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -121,6 +121,8 @@ pub struct Union {
     /// none: no app has it
     pub tcp: Option<TcpHandlerConfig>,
     pub process: Option<ProcessHandlerConfig>,
+    /// the hosts any app may send HTTP requests to
+    pub http: BTreeSet<String>,
 }
 
 impl List {
@@ -258,6 +260,7 @@ impl Union {
                 }
             }
             "keys" => self.keys.extend(block.parse::<Keys>().map_err(bad)?.keys),
+            "http-client" => self.http.extend(block.parse::<HttpClientHandlerConfig>().map_err(|e| e.to_string())?.allowed_hosts),
             "tcp" => {
                 let c: TcpHandlerConfig = block.parse().map_err(bad)?;
                 let have = self.tcp.get_or_insert_with(|| TcpHandlerConfig { allowed_listen: Some(Vec::new()), allowed_connect: Some(Vec::new()), ..Default::default() });
@@ -384,7 +387,7 @@ mod tests {
         let tcp: TcpHandlerConfig = block(&list, 0, "tcp").parse().unwrap();
         assert_eq!(tcp.allowed_listen, Some(vec!["127.0.0.1:7".to_string()]));
         // what it isn't granted, it's denied, or it would have the keeper's
-        assert!(block(&list, 0, "process").denied() && block(&list, 0, "keys").denied());
+        assert!(["process", "keys", "http-client"].iter().all(|h| block(&list, 0, h).denied()));
         assert_eq!(list.restarts.give_up_after, 5);
     }
 
@@ -400,6 +403,7 @@ mod tests {
                 { type = "keys", keys = ["me"] },
                 { type = "process", allowed_programs = ["tmux", "git"] },
                 { type = "tcp", allowed_listen = ["{sync}"] },
+                { type = "http-client", allowed_hosts = ["api.example.com"] },
             ]
             [app.two]
             package = "c/third.wasm"
@@ -418,6 +422,7 @@ mod tests {
         assert_eq!((process.allowed_programs, process.inherit_env), (Some(vec!["tmux".to_string(), "git".to_string()]), true));
         let tcp = list.all.tcp.unwrap();
         assert_eq!((tcp.allowed_listen.map(|l| l.len()), tcp.allowed_connect), (Some(1), None), "connecting anywhere wasn't ruled out");
+        assert_eq!(list.all.http.iter().collect::<Vec<_>>(), ["api.example.com"]);
     }
 
     #[test]
