@@ -86,8 +86,9 @@ struct App {
     /// while down: when to start it again
     due: u64,
     events: VecDeque<Event>,
-    /// what's happened since the host's last peer call began, if that isn't over
-    during: Option<Vec<String>>,
+    /// by root, what's happened since the host's last peer call to it began, if that isn't over. The
+    /// last root's own events may still come once the next is up
+    during: BTreeMap<String, Vec<String>>,
 }
 
 struct Limits {
@@ -203,24 +204,32 @@ impl App {
     }
 
     /// An event of its root's chain. The host's peer calls come every few seconds, so one that went
-    /// well is only counted, though what the app logged during it is kept
+    /// well is only counted, though what the app logged during it is kept. One that failed, or that it
+    /// died in, is listed with what happened during it
     fn saw(&mut self, at: u64, actor: &str, seen: Seen) {
         let is_peers = |f: &str| !self.peers.is_empty() && f.strip_prefix(self.peers.as_str()).is_some_and(|f| f.starts_with('.'));
-        match (seen, self.during.is_some()) {
-            (Seen::Called(f, _), false) if is_peers(&f) => self.during = Some(Vec::new()),
+        match (seen, self.during.contains_key(actor)) {
+            (Seen::Called(f, _), false) if is_peers(&f) => {
+                self.during.insert(actor.to_string(), Vec::new());
+            }
             (Seen::Answered(f, _), true) if is_peers(&f) => {
-                self.during = None;
+                self.during.remove(actor);
                 self.note(at, actor, format!("{}: calls from the keeper's host, answered", self.peers));
             }
+            // stopped by the keeper, not by what it was doing: the call it was cut off in is no news
+            (Seen::Ended(why), true) if why == "stopped" => {
+                self.during.remove(actor);
+                self.note(at, actor, Seen::Ended(why).line());
+            }
             (seen @ (Seen::Failed(..) | Seen::Ended(_)), true) => {
-                for what in self.during.take().unwrap_or_default() {
+                for what in self.during.remove(actor).unwrap_or_default() {
                     self.note(at, actor, what);
                 }
                 self.note(at, actor, seen.line());
             }
             (seen @ Seen::Logged(_), true) => self.note(at, actor, seen.line()),
             (seen, true) => {
-                if let Some(during) = &mut self.during {
+                if let Some(during) = self.during.get_mut(actor) {
                     if during.len() < EVENTS {
                         during.push(seen.line());
                     }
@@ -254,9 +263,9 @@ fn launch(name: &str) -> Result<(), String> {
             st.kin.retain(|_, (app, root)| app != name || *root == a.last_root);
             st.kin.insert(id.clone(), (name.to_string(), id.clone()));
             a.root = id.clone();
+            a.during.retain(|root, _| *root == a.last_root);
             a.last_root = id.clone();
             a.since = at;
-            a.during = None;
         }
     });
     monitor(id.clone(), theater_guest::filters::everything()).map_err(|e| format!("couldn't watch it: {e}"))?;
@@ -366,7 +375,7 @@ fn setup(apps: Value, limits: Value) -> Value {
                 quick: 0,
                 due: 0,
                 events: VecDeque::new(),
-                during: None,
+                during: BTreeMap::new(),
             };
             (text(field(a, "name")), app)
         })
