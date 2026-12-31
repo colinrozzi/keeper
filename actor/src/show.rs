@@ -148,7 +148,7 @@ pub fn value(v: &Value) -> String {
         Value::U64(x) => x.to_string(),
         Value::S32(x) => x.to_string(),
         Value::S64(x) => x.to_string(),
-        Value::List { items, .. } if matches!(items.first(), Some(Value::U8(_))) => format!("<{} bytes>", items.len()),
+        Value::Bytes(x) => format!("<{} bytes>", x.len()),
         Value::List { items, .. } => format!("[{}]", list(items)),
         Value::Option { value: None, .. } => "none".to_string(),
         Value::Option { value: Some(v), .. } => value(v),

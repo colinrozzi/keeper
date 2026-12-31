@@ -10,7 +10,7 @@ description = "keeper's root actor: starts each app on its list, and starts it a
 crate-type = ["cdylib"]
 
 [dependencies]
-packr-guest = "0.24"
+packr-guest = "0.26"
 theater-guest = { git = "https://github.com/colinrozzi/theater", branch = "main" }
 
 [profile.release]
