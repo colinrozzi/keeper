@@ -47,5 +47,8 @@ may change what runs. When this works, server2's services move onto keeper, and 
 
 ## First slice
 
+After store-ntwk runs on the fleet (Colin, 2026-12-31: "should this follow after the storage ntwk"), so that bytes
+by their hash are there whichever machines are up.
+
 One fleet box; a deploy ntwk with one app in it; the keeper actor swaps it when its event changes, and goes back when
 the new one doesn't start.
