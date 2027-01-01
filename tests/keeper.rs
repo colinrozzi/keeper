@@ -231,6 +231,12 @@ async fn an_agent_outlives_its_runners_root_which_comes_back() {
     let ls: Value = serde_json::from_str(&w.agents(&["ls", "--json"]).await).unwrap();
     assert_eq!((&ls[0]["name"], &ls[0]["status"], &ls[0]["session"]), (&"sleeper".into(), &"running".into(), &session.into()));
     assert!(w.has(session));
+
+    // and it says so itself, as one that ntwk-agents runs does
+    let o = w.command(&env("NTWK_AGENTS"), &["runner", "status", "--json"]).env("NTWK_AGENTS_HOME", w.at("agents")).output().unwrap();
+    let status: Value = serde_json::from_slice(&o.stdout).unwrap_or_else(|e| panic!("{e}: {o:?}"));
+    assert_eq!((&status["name"], &status["up"], &status["failing"], &status["agents"][0]["name"]), (&"test".into(), &true.into(), &false.into(), &"sleeper".into()), "{status}");
+    assert!(status["started"].is_u64(), "{status}");
     assert_eq!(w.agents(&["stop", "sleeper"]).await, "ended: stopped; workspace removed");
     assert!(!w.has(session));
 }
@@ -347,7 +353,7 @@ async fn an_app_that_doesnt_start_doesnt_keep_another_down() {
     let broken = format!(
         "[app.broken]\npackage = \"{}/agents-app.wasm\"\nhome = \"broken\"\nsetup = {{ call = \"ntwk:agents/app.no-such\" }}\nhandler = [{}]\n{QUICKLY}",
         env("NTWK_AGENTS_APP"),
-        ["self", "rpc", "runtime", "lifecycle"].map(|h| format!("{{ type = \"{h}\" }}")).join(", ")
+        ["self", "rpc", "runtime", "lifecycle", "filesystem"].map(|h| format!("{{ type = \"{h}\" }}")).join(", ")
     );
     let w = World::new("broken", &broken);
     let k = w.keeper().await;

@@ -72,7 +72,7 @@ keeper restart agents         # stop it if it's up, and start it
 keeper events agents          # what's happened to it lately: its root's chain, and the keeper's part
 ```
 
-It replaces an `ntwk-agents runner` you run by hand. Stop that first: they'd have the same home, which
+It replaces an `ntwk-agents runner start` you run by hand. Stop that first: they'd have the same home, which
 is locked, and until it's free `keeper ls` shows the app `waiting`, and takes it up when it is.
 Agents in tmux outlive either. Terminals and one-shot commands find the runner in
 `$NTWK_PEERS/agents`, as before.

@@ -1,12 +1,12 @@
 # What keeper keeps up. The app's packages are ntwk-agents' flake's: put them where this says with
 #   nix build github:colinrozzi/ntwk-agents#app -o ~/.local/share/keeper/packages/agents
 
-# An agent runner, as `ntwk-agents runner` is
+# An agent runner, as `ntwk-agents runner start` is
 [app.agents]
 # its root, and the packages that spawns, each a .wasm beside it
 package = "~/.local/share/keeper/packages/agents/agents-app.wasm"
 spawns = ["ntwk-node", "agent-core", "agent-runner"]
-# where its files go. `ntwk-agents runner` uses the same: only one of them at a time can
+# where its files go. `ntwk-agents runner start` uses the same: only one of them at a time can
 home = "~/.local/share/ntwk-agents/runner"
 
 # Called on every start. Its name, its tmux socket ("": tmux's own), where agents' workspaces go
