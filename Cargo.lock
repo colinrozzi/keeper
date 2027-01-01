@@ -1631,6 +1631,7 @@ dependencies = [
 name = "keeper"
 version = "0.1.2"
 dependencies = [
+ "anyhow",
  "ntwk-host",
  "ntwk-syncer",
  "serde",

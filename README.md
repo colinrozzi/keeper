@@ -86,8 +86,8 @@ socket; and where each app syncs. Keys and peers are ntwk's: `$NTWK_KEYS`, `$NTW
 whole entry. For each `[app.<name>]`:
 
 - `package`: its root's wasm, and `spawns`, the packages that may spawn, by name, each a `.wasm` beside
-  it. The runtime has these built in, and nothing in it can spawn anything else (`built_in_only`).
-  One runtime has one package by a name, so two apps with different `ntwk-node`s are refused.
+  it. These are the app's own: its actors can spawn nothing else (`built_in_only`), and no other app can
+  spawn them. Two apps may have different packages by one name, and each gets its own.
 - `home`: its folder. The keeper locks `<home>/lock`, as an app's own host does.
 - `sync`: where it syncs. Left out, it's a free port, kept from one run to the next.
 - `setup`: the export to call on every start, and its arguments: text, or a file's text
@@ -150,6 +150,8 @@ launchctl bootout gui/$(id -u)/ntwk.keeper          # to stop it for good
 
 ## How it works
 
+- **An app's packages** are in a runtime handler of its own, given to its root. Theater makes a child's
+  handlers from its spawner's, so all the app's actors have that one. The keeper doesn't know what any is.
 - **Starting an app** is spawning its root and calling its setup, both by the keeper actor, so it can do
   it again by itself. The host only reads the list, and hands it over once.
 - **When a root dies**, the keeper hears it on the root's chain (the lifecycle monitor). Theater doesn't
@@ -167,7 +169,8 @@ launchctl bootout gui/$(id -u)/ntwk.keeper          # to stop it for good
 
 ```
 actor/     the keeper actor: keeper.pact, its interface; lib.rs; show.rs, a chain's events in a line
-src/       the host: list.rs, the list; lib.rs, the runtime, homes and discovery; socket.rs; main.rs
+src/       the host: list.rs, the list; spawns.rs, what each app may spawn; lib.rs, the runtime, homes
+           and discovery; socket.rs; main.rs
 examples/  keep.toml
 tests/     a keeper with ntwk-agents' app, real tmux on a socket of the test's own, and test homes
            install.sh, the install on a clean machine, in docker

@@ -8,6 +8,7 @@
 
 pub mod list;
 pub mod socket;
+mod spawns;
 
 use std::collections::HashMap;
 use std::fs::File;
@@ -19,6 +20,7 @@ use std::time::Duration;
 use list::{App, List};
 use ntwk_host::theater;
 use serde::{Deserialize, Serialize};
+use spawns::Spawns;
 use theater::actor::ActorHandle;
 use theater::config::actor_manifest::{FileSystemHandlerConfig, HandlerConfig, HttpClientHandlerConfig, ManifestConfig};
 use theater::config::inheritance::{HandlerInheritance, HandlerPermissionPolicy};
@@ -36,7 +38,6 @@ use theater_handler_message_server::{MessageRouter, MessageServerHandler};
 use theater_handler_process::ProcessHandler;
 use theater_handler_random::{RandomHandler, RandomHandlerConfig};
 use theater_handler_rpc::RpcHandler;
-use theater_handler_runtime::{RuntimeHandler, RuntimeHostConfig};
 use theater_handler_self::{SelfHandler, SelfHostConfig};
 use theater_handler_tcp::{TcpHandler, TcpHandlerConfig};
 use theater_handler_timer::{TimerHandler, TimerHandlerConfig};
@@ -45,8 +46,9 @@ use tokio::sync::{mpsc, oneshot, watch};
 /// The keeper actor, built from actor/
 const KEEPER_WASM: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/actor/target/wasm32-unknown-unknown/release/keeper_actor.wasm"));
 
-/// What the keeper may do in its runtime: see every actor, stop any, and spawn only the packages on
-/// the list. An app's own grant is narrowed from this, so none can drop `built_in_only`
+/// What the keeper may do in its runtime: see every actor, stop any, and spawn only the roots on
+/// the list. An app's own grant is narrowed from this, so none can drop `built_in_only`: it spawns only
+/// its own packages (spawns.rs)
 const TREE: RuntimePermissions = RuntimePermissions { inspect: true, mutate: true, children: true, built_in_only: true };
 
 /// How often to look for a new root to follow
@@ -255,8 +257,7 @@ impl Actor {
         registry.register(TcpHandler::new(list.all.tcp.clone().unwrap_or(TcpHandlerConfig { allowed_listen: Some(Vec::new()), allowed_connect: Some(Vec::new()), ..Default::default() })));
         registry.register(ProcessHandler::new(list.all.process.clone().unwrap_or(theater_handler_process::ProcessHandlerConfig { allowed_programs: Some(Vec::new()), inherit_env: false, ..Default::default() })));
         registry.register(HttpClientHandler::new(HttpClientHandlerConfig { allowed_hosts: list.all.http.iter().cloned().collect() }));
-        let runtime = list.packages.iter().fold(RuntimeHandler::new(RuntimeHostConfig {}, Some(TREE)), |r, (name, wasm)| r.with_built_in(name, wasm.clone()));
-        registry.register(runtime);
+        registry.register(Spawns::new(&list.apps, TREE));
         let tx_rt = tx.clone();
         tokio::spawn(async move {
             match theater::theater_runtime::TheaterRuntime::new(tx_rt, rx, registry, Arc::new(ResourceCache::new()), theater_native::TokioSpawn).await {
