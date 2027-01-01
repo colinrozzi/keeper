@@ -3,7 +3,8 @@
 //! they'd share with yours (homes, keys, the peers folder, the keeper's folder) is in a folder of the
 //! test's. `nix develop .#test` says where the app and the commands are.
 
-use std::path::PathBuf;
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Output, Stdio};
 use std::time::Duration;
 
@@ -55,9 +56,31 @@ fn err(o: &Output) -> String {
     String::from_utf8_lossy(&o.stderr).trim().to_string()
 }
 
+/// A repo for an agent to work on
+fn a_repo(at: &Path) {
+    std::fs::create_dir(at).unwrap();
+    for args in [&["init", "-q"][..], &["-c", "user.name=test", "-c", "user.email=test@example.com", "commit", "-q", "--allow-empty", "-m", "first"]] {
+        assert!(Command::new("git").arg("-C").arg(at).args(args).status().unwrap().success());
+    }
+}
+
+/// Put a claude first in this process's PATH that only stays: no test starts a real one. An agent gets the PATH of the
+/// tmux client that starts it, so the keeper's, which runs in this process
+fn stand_in_claude() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        let bin = Path::new(env!("CARGO_TARGET_TMPDIR")).join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        std::fs::write(bin.join("claude"), "#!/bin/sh\nexec sleep 300\n").unwrap();
+        std::fs::set_permissions(bin.join("claude"), std::fs::Permissions::from_mode(0o755)).unwrap();
+        std::env::set_var("PATH", format!("{}:{}", bin.display(), std::env::var("PATH").unwrap()));
+    });
+}
+
 impl World {
     /// `more` goes after the example's list
     fn new(test: &str, more: &str) -> World {
+        stand_in_claude();
         let dir = tempfile::tempdir().unwrap();
         let socket = format!("keeper-test-{}-{test}", std::process::id());
         let server = Server(socket.clone());
@@ -191,9 +214,9 @@ async fn an_agent_outlives_its_runners_root_which_comes_back() {
     let runners: Value = serde_json::from_str(&w.agents(&["runners", "--json"]).await).unwrap();
     assert_eq!(runners.as_array().map(|r| r.len()), Some(1));
     assert_eq!(runners[0]["name"], "test");
-    let work = w.at("work");
-    std::fs::create_dir(&work).unwrap();
-    let line = w.agents(&["run", "sleeper", work.to_str().unwrap(), "sleep", "300"]).await;
+    let repo = w.at("work");
+    a_repo(&repo);
+    let line = w.agents(&["work", "--host", "--name", "sleeper", repo.to_str().unwrap()]).await;
     let session = line.strip_prefix("tmux attach -t ").unwrap();
     assert!(w.has(session));
 
@@ -208,7 +231,7 @@ async fn an_agent_outlives_its_runners_root_which_comes_back() {
     let ls: Value = serde_json::from_str(&w.agents(&["ls", "--json"]).await).unwrap();
     assert_eq!((&ls[0]["name"], &ls[0]["status"], &ls[0]["session"]), (&"sleeper".into(), &"running".into(), &session.into()));
     assert!(w.has(session));
-    assert_eq!(w.agents(&["stop", "sleeper"]).await, "ended: stopped");
+    assert_eq!(w.agents(&["stop", "sleeper"]).await, "ended: stopped; workspace removed");
     assert!(!w.has(session));
 }
 
