@@ -16,7 +16,7 @@ home = "~/.local/share/ntwk-agents/runner"
 call = "ntwk:agents/app.setup-runner"
 args = ["{home}", "{sync}", "{hostname}", "", "", "{your-home}", { file = "ntwk-node.toml" }]
 
-# Listed in $NTWK_PEERS/agents while it's up, so terminals and one-shot commands find it
+# Listed in $NTWK_PEERS/agents while it's up, so commands find it
 [app.agents.peers]
 interface = "ntwk:agents/peers"
 folder = "agents"
