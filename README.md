@@ -212,3 +212,11 @@ git tag v0.1.0 && git push origin v0.1.0
 musl) and `keeper-darwin-aarch64`, tries the install on Debian 11 and Ubuntu 24.04, and if all of that
 went well makes the release, with each binary's `.sha256`. A pull request does all but the release.
 `tests/install.sh debian:11 <folder>` is the install's test, with docker.
+
+Its tests compile only what's here: the dependencies are `.#ci-deps`, a derivation, which `tools/ci-cargo.sh` puts in
+`target/`. That and ntwk's packages are downloaded from cache.colinrozzi.com if the nixos box has built them. So after a
+change to Cargo.toml, Cargo.lock or flake.lock, build them there, or each run compiles them itself, some 20 minutes more:
+
+```sh
+nix build --no-link .#devShells.x86_64-linux.ci .#devShells.x86_64-linux.default
+```

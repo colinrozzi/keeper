@@ -26,14 +26,12 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-      - uses: DeterminateSystems/nix-installer-action@main
-      - uses: Swatinem/rust-cache@v2
+      - uses: ./.github/actions/nix
         with:
-          workspaces: |
-            .
-            actor
-      - run: ./build.sh
-      - run: nix develop .#test -c cargo test --release
+          cache-password: ${{ secrets.NIX_CACHE_PASSWORD }}
+      - name: The actor, which the keeper embeds
+        run: nix develop .#ci -c sh -c 'cd actor && cargo build --release --locked --target wasm32-unknown-unknown'
+      - run: nix develop .#ci -c tools/ci-cargo.sh test --release --locked
 
   # The packages the binary embeds, which are the same for every platform: the keeper actor, and
   # ntwk's from its flake, at flake.lock's revision
@@ -44,7 +42,9 @@ jobs:
       - name: The tag is Cargo.toml's version
         if: github.ref_type == 'tag'
         run: grep -qx "version = \"${GITHUB_REF_NAME#v}\"" Cargo.toml
-      - uses: DeterminateSystems/nix-installer-action@main
+      - uses: ./.github/actions/nix
+        with:
+          cache-password: ${{ secrets.NIX_CACHE_PASSWORD }}
       - name: Build the actor, and get ntwk's
         run: |
           nix develop -c sh -eu -c '

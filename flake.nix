@@ -13,7 +13,7 @@
     ntwk-agents.url = "github:colinrozzi/ntwk-agents";
   };
 
-  outputs = { nixpkgs, ntwk, ntwk-agents, ... }:
+  outputs = { self, nixpkgs, ntwk, ntwk-agents, ... }:
     let
       inherit (nixpkgs) lib;
       eachSystem = f: lib.genAttrs (lib.attrNames ntwk.packages) (system:
@@ -91,9 +91,62 @@
               doCheck = false;
               meta.mainProgram = "keeper";
             };
+
+          # What the tests compile that isn't this repo's: every dependency, built as `cargo test
+          # --release` does in the dev shell, over an empty crate. It changes with Cargo.toml,
+          # Cargo.lock, the toolchain and ntwk's wasms, not with the code. `nix develop .#ci` has it as
+          # $CI_DEPS, and tools/ci-cargo.sh puts it in target/
+          ci-deps =
+            let
+              # without this package's version, so a new one alone leaves this as it is
+              unversioned = file: lib.replaceStrings
+                [ "name = \"keeper\"\nversion = \"${(lib.importTOML ./Cargo.toml).package.version}\"" ]
+                [ "name = \"keeper\"\nversion = \"0.0.0\"" ]
+                (lib.readFile file);
+              vendor = pkgs.rustPlatform.importCargoLock {
+                lockFileContents = unversioned ./Cargo.lock;
+                allowBuiltinFetchGit = true;
+              };
+            in
+            pkgs.stdenv.mkDerivation {
+              name = "keeper-ci-deps";
+              dontUnpack = true;
+              # as the dev shell's, so cargo finds nothing to do again there
+              nativeBuildInputs = with pkgs; [ cargo rustc lld pkg-config zstd ];
+              buildInputs = [ pkgs.openssl ] ++ lib.optional pkgs.stdenv.hostPlatform.isDarwin pkgs.libiconv;
+              NTWK_WASMS = "${ntwkPkgs.default}";
+              cargoToml = unversioned ./Cargo.toml;
+              cargoLock = unversioned ./Cargo.lock;
+              passAsFile = [ "cargoToml" "cargoLock" ];
+              buildPhase = ''
+                runHook preBuild
+                # A build script can name a file by its path here, and cargo then looks whether it is
+                # still there: so target/ is made where it stays
+                export CARGO_HOME=$PWD/cargo-home CARGO_TARGET_DIR=$out/target
+                mkdir -p $CARGO_HOME src
+                sed 's|^directory = .*|directory = "${vendor}"|' ${vendor}/.cargo/config.toml > $CARGO_HOME/config.toml
+                cp $cargoTomlPath Cargo.toml
+                cp $cargoLockPath Cargo.lock
+                touch src/lib.rs
+                echo 'fn main() {}' > src/main.rs
+                cargo test --release --no-run --offline --locked
+                # the empty crate: only the dependencies stay
+                cargo clean --release --offline -p keeper
+                runHook postBuild
+              '';
+              installPhase = ''
+                runHook preInstall
+                cp $CARGO_HOME/config.toml $out/
+                tar -C $out/target -c . | zstd -T0 -10 -o $out/target.tar.zst
+                find $out/target -type f -not -path "*/build/*/out/*" -delete
+                find $out/target -type d -empty -delete
+                runHook postInstall
+              '';
+              dontFixup = true;
+            };
         });
 
-      devShells = eachSystem (pkgs: ntwkPkgs: agentsPkgs: {
+      devShells = eachSystem (pkgs: ntwkPkgs: agentsPkgs: rec {
         default = shell pkgs ntwkPkgs { };
 
         # with the app the tests keep up, its commands, and the tmux its agents run in
@@ -102,6 +155,12 @@
           NTWK_AGENTS_APP = "${agentsPkgs.app}";
           NTWK_AGENTS = lib.getExe agentsPkgs.default;
         };
+
+        # and what CI's tests run in: tools/ci-cargo.sh puts the dependencies, compiled, in target/
+        ci = test.overrideAttrs (old: {
+          nativeBuildInputs = old.nativeBuildInputs ++ [ pkgs.zstd ];
+          CI_DEPS = "${self.packages.${pkgs.stdenv.hostPlatform.system}.ci-deps}";
+        });
       });
     };
 }
