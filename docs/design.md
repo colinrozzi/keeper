@@ -55,18 +55,21 @@ takes. There's no setup call after it, and keeper fills nothing in. An app that 
 By their hash, from store-ntwk (so this follows store-ntwk on the fleet): keeper gets the bytes, checks them and
 spawns them. An actor's own spawns are its own packages (t-19be20): two apps can have two different `ntwk-node`s.
 
-## Not decided
+## Decided with Colin, 2027-01-01 ("yes I agree, this is perfect")
 
-- **Who may write commands.** Every event is signed; the machine's ntwk's rules say whose commands count (Colin's
-  key; a narrower key for what's published from a tag on main).
-- **The host and the actor.** Whether all of it (following the ntwk, supervising) is a keeper actor, with the host
-  only starting Theater and spawning it, so keeper itself is programmable and swappable.
-- **One runtime for all of a machine's actors**, as now, or one each.
-- **Reaching a machine's ntwk**: its node listens as any ntwk's does; encrypted sync (ntwk t-219732) is what keeps
-  it to our keys.
-- **Bootstrap**: keeper's key, its machine's ntwk and its owner, in a small file or NixOS options.
-- **Moving from today**: apps read their configuration at init instead of in `setup`; one at a time, while keeper
-  still takes a setup call.
+- **Who may write commands.** The machine's ntwk has an owner, Colin, by his key in its genesis: the owner may do
+  anything, and grants other keys less (which commands; optionally which packages, such as those published by the
+  publisher key). Taking a grant back is another event.
+- **The host and the actor.** All of keeper is the keeper actor: following the ntwk, supervising, answering collects.
+  The host only starts Theater and spawns it, with its bootstrap as initial state.
+- **One runtime a machine**, as now. A runtime that crashes gets its cause fixed.
+- **Reaching it.** It listens as any ntwk does, but on loopback only, through a tunnel, until encrypted sync
+  (t-219732) is in: a collect sends chains, and a chain can hold a secret today (t-dd47ba). Then it opens up.
+- **Bootstrap.** keeper makes its own key on its first start. The owner's public key is a NixOS option in host's flake
+  (a one-line file elsewhere). The ntwk's id comes from the owner and the machine's name, so there's none to copy.
+- **Moving from today.** A clean break, on the fleet first: the new keeper runs there, and apps move to reading their
+  initial state one at a time. The old keeper stays where it is until its apps have moved, then goes. No setup call
+  or list file in the new one.
 
 ## First slice
 
