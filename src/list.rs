@@ -167,7 +167,7 @@ impl List {
             Some(s) => s,
             None => address(name)?,
         };
-        let blanks = [("{home}", home.to_string_lossy().into_owned()), ("{sync}", sync.clone()), ("{hostname}", hostname())];
+        let blanks = [("{home}", home.to_string_lossy().into_owned()), ("{your-home}", crate::your_home().to_string_lossy().into_owned()), ("{sync}", sync.clone()), ("{hostname}", hostname())];
         let fill = |text: &str| fill(text, &blanks);
 
         let mut handlers = Vec::new();
@@ -309,7 +309,7 @@ fn fill(text: &str, blanks: &[(&str, String)]) -> Result<String, String> {
                 out.push_str(with);
                 rest = &rest[b.len()..];
             }
-            None => return Err(format!("{text:?}: the blanks are {{home}}, {{sync}} and {{hostname}}")),
+            None => return Err(format!("{text:?}: the blanks are {{home}}, {{your-home}}, {{sync}} and {{hostname}}")),
         }
     }
     out.push_str(rest);
@@ -369,7 +369,7 @@ mod tests {
             package = "a/root.wasm"
             spawns = ["node"]
             home = "homes/one"
-            setup = { call = "x:y/z.setup", args = ["{home}/in", "{sync}", "", { file = "node.toml" }] }
+            setup = { call = "x:y/z.setup", args = ["{home}/in", "{sync}", "{your-home}/x", { file = "node.toml" }] }
             [[app.one.handler]]
             type = "tcp"
             allowed_listen = ["{sync}"]
@@ -378,7 +378,7 @@ mod tests {
         .unwrap();
         let a = &list.apps[0];
         assert!(a.home.ends_with("homes/one") && a.home.is_absolute());
-        assert_eq!(a.args, [&format!("{}/in", a.home.display()), "127.0.0.1:7", "", "path = \"{store}\""], "a file is as it is");
+        assert_eq!(a.args, [&format!("{}/in", a.home.display()), "127.0.0.1:7", &format!("{}/x", crate::your_home().display()), "path = \"{store}\""], "a file is as it is");
         assert_eq!(a.packages.keys().collect::<Vec<_>>(), ["node", "root"]);
         assert_eq!((a.manifest.name.as_str(), a.manifest.package.as_str()), ("root", "one"));
         let tcp: TcpHandlerConfig = block(&list, 0, "tcp").parse().unwrap();
@@ -440,7 +440,7 @@ mod tests {
         for (text, says) in [
             (app("spawns = [\"nothing\"]"), "nothing.wasm"),
             (app("hoem = \"h\""), "hoem"),
-            (app("setup = { call = \"x\", args = [\"{hom}\"] }"), "{home}, {sync}"),
+            (app("setup = { call = \"x\", args = [\"{hom}\"] }"), "{home}, {your-home}, {sync}"),
             (app("handler = [{ type = \"disk\" }]"), "no handler \"disk\""),
             (app("handler = [{ type = \"self\" }, { type = \"self\" }]"), "twice"),
             (app("handler = [{ type = \"filesystem\", path = \"x\" }]"), "not a full path"),
