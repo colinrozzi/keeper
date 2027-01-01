@@ -10,12 +10,11 @@ spawns = ["ntwk-node", "agent-core", "agent-runner"]
 home = "~/.local/share/ntwk-agents/runner"
 
 # Called on every start. Its name, its tmux socket ("": tmux's own), where agents' workspaces go
-# ("": beside their repos; else a full path), the folder its kinds of agents are in, whether agents may
-# run in containers (yes also takes "ntwk-agents-podman" in allowed_programs below), the file with the GitHub token
-# those get ("": ~/.config/ntwk-agents/github-token), and what its node runs with
+# ("": beside their repos; else a full path), your home, and what its node runs with. Its kinds of agents, and
+# runner.toml, with which it may run agents in containers, are in .config/ntwk-agents there (ntwk-agents' README.md)
 [app.agents.setup]
 call = "ntwk:agents/app.setup-runner"
-args = ["{home}", "{sync}", "{hostname}", "", "", "{your-home}/.config/ntwk-agents/kinds", "no", "", { file = "ntwk-node.toml" }]
+args = ["{home}", "{sync}", "{hostname}", "", "", "{your-home}", { file = "ntwk-node.toml" }]
 
 # Listed in $NTWK_PEERS/agents while it's up, so terminals and one-shot commands find it
 [app.agents.peers]
@@ -41,8 +40,9 @@ type = "lifecycle"
 type = "runtime"
 [[app.agents.handler]]
 type = "filesystem"
-# a handler has one path, so it's a folder with both its home and its kinds in it. The app hands on less: to its node
-# its store, to its runner the kinds, to read only, and to its core none
+# a handler has one path, so it's a folder with both its home and yours in it. The app hands on less: to its node
+# its store, to its runner what that needs of yours (its kinds, runner.toml, the folders of agents in
+# containers), and to its core none
 path = "{your-home}"
 [[app.agents.handler]]
 type = "keys"
@@ -53,5 +53,6 @@ type = "tcp"
 allowed_listen = ["{sync}"]
 [[app.agents.handler]]
 type = "process"
-allowed_programs = ["tmux", "test", "git", "rmdir"]
+# the last two are for agents in containers; the runner isn't started without them, though it may never run them
+allowed_programs = ["tmux", "test", "git", "rmdir", "podman", "systemctl"]
 inherit_env = true

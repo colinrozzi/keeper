@@ -132,11 +132,11 @@
         "ntwk-tickets": "ntwk-tickets"
       },
       "locked": {
-        "lastModified": 1798815913,
-        "narHash": "sha256-sGsgd6E661KmIcE3VrFmRovAGp0cZ8gFGy0OfCe8hb0=",
+        "lastModified": 1798819527,
+        "narHash": "sha256-cAsXB8AYAF5ocYprpmCWOdxGkrRXMLIMk9aN+J8gocc=",
         "owner": "colinrozzi",
         "repo": "ntwk-agents",
-        "rev": "5e788f3478d8674615fd22f52607b1581d187358",
+        "rev": "9df18521bf2ffafef2cecea014fec8c5b8d4ca11",
         "type": "github"
       },
       "original": {
