@@ -1,6 +1,6 @@
 //! The list: a TOML file of the apps to keep up (examples/keep.toml), and what it comes to: each
-//! app's manifest, the packages to build into the runtime, and what the runtime's handlers have to
-//! allow for all of them together.
+//! app's manifest and packages, and what the runtime's handlers have to allow for all of them
+//! together.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -96,8 +96,11 @@ pub struct App {
     /// where it syncs
     pub sync: String,
     pub peers: Option<Peers>,
-    /// its root's manifest
+    /// its root's manifest. Its package is the app's name: what the keeper spawns it by
     pub manifest: ManifestConfig,
+    pub root: Arc<Vec<u8>>,
+    /// by name: the only packages its actors may spawn, its root's among them
+    pub packages: BTreeMap<String, Arc<Vec<u8>>>,
     pub setup: String,
     pub args: Vec<String>,
 }
@@ -106,8 +109,6 @@ pub struct App {
 pub struct List {
     pub restarts: Restarts,
     pub apps: Vec<App>,
-    /// by name: the only packages anything in the runtime may spawn
-    pub packages: BTreeMap<String, Arc<Vec<u8>>>,
     /// what the keeper has to have, to grant each app its own
     pub all: Union,
 }
@@ -137,15 +138,14 @@ impl List {
         }
         // paths in it are from its own folder
         let dir = std::path::absolute(file).map_err(|e| said(&e))?.parent().map(Path::to_path_buf).unwrap_or_default();
-        let mut list = List { restarts: f.restarts, apps: Vec::new(), packages: BTreeMap::new(), all: Union::default() };
-        let mut whose: BTreeMap<String, String> = BTreeMap::new();
+        let mut list = List { restarts: f.restarts, apps: Vec::new(), all: Union::default() };
         for (name, e) in f.app {
-            list.add(&dir, &name, e, &mut whose, &address).map_err(|e| said(&format!("app {name}: {e}")))?;
+            list.add(&dir, &name, e, &address).map_err(|e| said(&format!("app {name}: {e}")))?;
         }
         Ok(list)
     }
 
-    fn add(&mut self, dir: &Path, name: &str, e: Entry, whose: &mut BTreeMap<String, String>, address: &impl Fn(&str) -> Result<String, String>) -> Result<(), String> {
+    fn add(&mut self, dir: &Path, name: &str, e: Entry, address: &impl Fn(&str) -> Result<String, String>) -> Result<(), String> {
         // it names files of the keeper's, and a timer
         if name.is_empty() || !name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_') {
             return Err("a name is letters, digits, - and _".to_string());
@@ -153,18 +153,11 @@ impl List {
         let package = path(dir, &e.package);
         let root = package.file_stem().filter(|_| package.extension().is_some_and(|x| x == "wasm")).ok_or("package: the path of a .wasm")?.to_string_lossy().into_owned();
         let beside = package.parent().unwrap_or(dir).to_path_buf();
+        let mut packages = BTreeMap::new();
         for p in std::iter::once(&root).chain(&e.spawns) {
             let from = beside.join(format!("{p}.wasm"));
             let wasm = std::fs::read(&from).map_err(|e| format!("{}: {e}", from.display()))?;
-            match self.packages.get(p) {
-                // one runtime has one package by a name
-                Some(other) if **other != wasm => return Err(format!("its {p} isn't the same as {}'s", whose[p])),
-                Some(_) => {}
-                None => {
-                    self.packages.insert(p.clone(), Arc::new(wasm));
-                    whose.insert(p.clone(), name.to_string());
-                }
-            }
+            packages.insert(p.clone(), Arc::new(wasm));
         }
 
         let home = path(dir, &e.home);
@@ -181,6 +174,10 @@ impl List {
         for mut block in e.handler {
             for (_, v) in block.iter_mut() {
                 fill_in(v, &fill)?;
+            }
+            // it may spawn its own app's packages (spawns.rs)
+            if block.get("type").and_then(|t| t.as_str()) == Some("runtime") && !block.contains_key("deny") {
+                block.insert("app".to_string(), name.into());
             }
             let block: HandlerConfig = toml::Value::Table(block).try_into().map_err(|e: toml::de::Error| e.to_string())?;
             let of = block.type_name().to_string();
@@ -216,9 +213,9 @@ impl List {
             None => (String::new(), Vec::new()),
         };
         let manifest = ManifestConfig {
-            name: root.clone(),
+            name: root,
             version: "0.1.0".to_string(),
-            package: root,
+            package: name.to_string(),
             description: None,
             long_description: None,
             initial_state: None,
@@ -226,7 +223,7 @@ impl List {
             permission_policy: e.permission_policy,
             handlers,
         };
-        self.apps.push(App { name: name.to_string(), home, sync, peers: e.peers, manifest, setup, args });
+        self.apps.push(App { name: name.to_string(), home, sync, peers: e.peers, root: packages[&manifest.name].clone(), packages, manifest, setup, args });
         Ok(())
     }
 }
@@ -382,8 +379,8 @@ mod tests {
         let a = &list.apps[0];
         assert!(a.home.ends_with("homes/one") && a.home.is_absolute());
         assert_eq!(a.args, [&format!("{}/in", a.home.display()), "127.0.0.1:7", "", "path = \"{store}\""], "a file is as it is");
-        assert_eq!(list.packages.keys().collect::<Vec<_>>(), ["node", "root"]);
-        assert_eq!((a.manifest.name.as_str(), a.manifest.package.as_str()), ("root", "root"));
+        assert_eq!(a.packages.keys().collect::<Vec<_>>(), ["node", "root"]);
+        assert_eq!((a.manifest.name.as_str(), a.manifest.package.as_str()), ("root", "one"));
         let tcp: TcpHandlerConfig = block(&list, 0, "tcp").parse().unwrap();
         assert_eq!(tcp.allowed_listen, Some(vec!["127.0.0.1:7".to_string()]));
         // what it isn't granted, it's denied, or it would have the keeper's
@@ -426,6 +423,18 @@ mod tests {
     }
 
     #[test]
+    fn each_apps_packages_are_its_own() {
+        let app = |name: &str, package: &str| format!("[app.{name}]\npackage = \"{package}.wasm\"\nspawns = [\"node\"]\nhome = \"{name}\"\nhandler = [{{ type = \"runtime\" }}]\n");
+        let list = read(&format!("{}{}", app("one", "a/root"), app("two", "b/other"))).unwrap();
+        let node = |n: usize| list.apps[n].packages["node"].as_slice();
+        assert_eq!((node(0), node(1)), (&b"node"[..], &b"another node"[..]));
+        assert_eq!((list.apps[0].root.as_slice(), list.apps[1].root.as_slice()), (&b"a"[..], &b"b"[..]));
+        assert!(!list.apps[1].packages.contains_key("root"));
+        // and its root's runtime handler is told whose they are
+        assert_eq!(block(&list, 1, "runtime").parse::<crate::spawns::Of>().unwrap().app, "two");
+    }
+
+    #[test]
     fn mistakes_are_said() {
         let app = |rest: &str| format!("[app.one]\npackage = \"a/root.wasm\"\nhome = \"h\"\n{rest}");
         for (text, says) in [
@@ -438,11 +447,6 @@ mod tests {
             ("[app.\"a b\"]\npackage = \"a/root.wasm\"\nhome = \"h\"".to_string(), "a name is"),
             ("[app.one]\npackage = \"a/root\"\nhome = \"h\"".to_string(), ".wasm"),
             ("[restarts]\ngive_up_after = 0".to_string(), "give_up_after"),
-            // the third's node is the first's, and the second's isn't
-            (
-                "[app.one]\npackage = \"a/root.wasm\"\nspawns = [\"node\"]\nhome = \"1\"\n[app.three]\npackage = \"c/third.wasm\"\nspawns = [\"node\"]\nhome = \"3\"\n[app.two]\npackage = \"b/other.wasm\"\nspawns = [\"node\"]\nhome = \"2\"".to_string(),
-                "app two: its node isn't the same as one's",
-            ),
         ] {
             let e = read(&text).err().unwrap_or_else(|| panic!("no mistake in {text}"));
             assert!(e.contains(says), "{text}: {e}");

@@ -448,7 +448,6 @@ fn the_example_grants_what_a_node_needs() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_node_has_the_same_key_when_its_started_again() {
     let w = World::new("node", "");
-    // alone: ntwk-agents' node may be of another ntwk, and a runtime has one package by a name
     let list = format!(
         r#"
         [app.node]
@@ -479,4 +478,107 @@ async fn a_node_has_the_same_key_when_its_started_again() {
     kill(&k, &first.root).await;
     let second = until(&k, "node", "back", |a| a.state == "up" && a.root != first.root).await;
     assert_eq!(key(second.root).await, was);
+}
+
+/// Two apps, each with a `root.wasm` and a `node.wasm` of its own beside it, in different bytes. The
+/// keeper actor is both roots: it spawns whatever manifest it's told to, and says why it couldn't
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_apps_spawns_are_its_own() {
+    let w = World::new("own", "");
+    let keeper = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/actor/target/wasm32-unknown-unknown/release/keeper_actor.wasm")).unwrap();
+    let node = std::fs::read(format!("{}/ntwk-node.wasm", env("NTWK_WASMS"))).unwrap();
+    // the same actor in other bytes: a custom section, "x", on the end
+    let other = [&keeper[..], &[0, 2, 1, b'x']].concat();
+    for (at, wasm) in [("one/root", &keeper), ("one/node", &keeper), ("one/ones", &keeper), ("two/root", &other), ("two/node", &node)] {
+        let at = w.at(&format!("{at}.wasm"));
+        std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+        std::fs::write(at, wasm).unwrap();
+    }
+    let app = |name: &str, spawns: &str| {
+        format!(
+            r#"
+            [app.{name}]
+            package = "{name}/root.wasm"
+            spawns = [{spawns}]
+            home = "homes/{name}"
+            handler = [
+                {{ type = "self" }}, {{ type = "rpc" }}, {{ type = "runtime" }}, {{ type = "lifecycle" }}, {{ type = "timer" }},
+                {{ type = "message-server" }}, {{ type = "filesystem", path = "{{home}}" }}, {{ type = "keys", keys = ["ntwk-node-*"] }},
+            ]
+            [app.{name}.permission_policy.runtime]
+            type = "restrict"
+            config = {{ inspect = true, mutate = true, children = true, built_in_only = true }}
+            "#
+        )
+    };
+    std::fs::write(w.at("keep.toml"), format!("{}{}", app("one", r#""node", "ones""#), app("two", r#""node""#))).unwrap();
+    let k = w.keeper().await;
+    let (one, two) = (up(&k, "one").await.root, up(&k, "two").await.root);
+
+    // each has its own node
+    let ones = spawn(&k, &one, "node", "").await.unwrap();
+    let twos = spawn(&k, &two, "node", "").await.unwrap();
+    assert!(answers(&k, &ones, "keeper:keeper/apps.ls").await && !answers(&k, &ones, "ntwk:core/ntwk-node.key").await);
+    assert!(answers(&k, &twos, "ntwk:core/ntwk-node.key").await && !answers(&k, &twos, "keeper:keeper/apps.ls").await);
+
+    // what's only one's, one may spawn, and so may what one spawned; two may not, whatever it says
+    spawn(&k, &one, "ones", "").await.unwrap();
+    spawn(&k, &ones, "ones", "").await.unwrap();
+    for (from, package, more) in [(&two, "ones", ""), (&two, "ones", "app = \"one\""), (&two, "one", ""), (&ones, "two", ""), (&one, "one", "")] {
+        let e = spawn(&k, from, package, more).await.unwrap_err();
+        assert!(e.contains(&format!("{package:?} isn't one")), "{package} {more}: {e}");
+    }
+}
+
+/// Have a keeper actor spawn a package: the new actor's id, or why not. `more` goes in the runtime
+/// block it gives it
+async fn spawn(k: &Keeper, from: &str, package: &str, more: &str) -> Result<String, String> {
+    use ntwk_host::theater::pack_bridge::{Value, ValueType};
+    let rec = |name: &str, fields: Vec<(&str, Value)>| Value::Record { type_name: name.to_string(), fields: fields.into_iter().map(|(n, v)| (n.to_string(), v)).collect() };
+    let s = |x: &str| Value::String(x.to_string());
+    let list = |of: ValueType, items| Value::List { elem_type: of, items };
+    let manifest = format!(
+        r#"
+        name = "child"
+        version = "0.1.0"
+        package = "{package}"
+        [[handler]]
+        type = "runtime"
+        {more}
+        [[handler]]
+        type = "keys"
+        keys = ["ntwk-node-*"]
+        [permission_policy.runtime]
+        type = "restrict"
+        config = {{ inspect = true, mutate = true, children = true, built_in_only = true }}
+        "#
+    );
+    let app = rec("app", vec![("name", s("child")), ("manifest", s(&manifest)), ("setup", s("")), ("args", list(ValueType::String, vec![])), ("peers", s(""))]);
+    let limits = rec("limits", vec![("quick-ms", Value::U64(0)), ("give-up-after", Value::U32(1)), ("first-wait-ms", Value::U64(0)), ("most-wait-ms", Value::U64(0))]);
+    let handle = k.actor().handle(TheaterId::parse(from).unwrap()).await.unwrap();
+    ntwk_host::call(&handle, "keeper:keeper/apps.setup", vec![list(ValueType::Record("app".to_string()), vec![app]), limits]).await.unwrap();
+    ntwk_host::call(&handle, "keeper:keeper/apps.start", vec![s("child")]).await.unwrap();
+    let Value::List { items, .. } = ntwk_host::call(&handle, "keeper:keeper/apps.ls", vec![]).await.unwrap() else { panic!("not a list") };
+    let text = |name: &str| match &items[0] {
+        Value::Record { fields, .. } => match fields.iter().find(|(n, _)| n == name) {
+            Some((_, Value::String(x))) => x.clone(),
+            other => panic!("{name}: {other:?}"),
+        },
+        other => panic!("{other:?}"),
+    };
+    if text("state") == "up" {
+        Ok(text("root"))
+    } else {
+        Err(text("why"))
+    }
+}
+
+/// Whether an actor has this export
+async fn answers(k: &Keeper, id: &str, f: &str) -> bool {
+    let handle = k.actor().handle(TheaterId::parse(id).unwrap()).await.unwrap();
+    match ntwk_host::call(&handle, f, vec![]).await {
+        Ok(_) => true,
+        // the keeper actor's own answer, before its setup
+        Err(e) => e == "not set up",
+    }
 }
