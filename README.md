@@ -101,8 +101,8 @@ whole entry. For each `[app.<name>]`:
   An app with a node of ntwk's needs `ntwk-node-*` among its `keys`, for the key that node makes itself
   (ntwk's docs/NODE-KEYS.md). Without it such an app doesn't start, and `keeper ls` says so.
 
-`{home}`, `{sync}` and `{hostname}` are filled in, in `args` and the handlers. The keeper reads the list
-and the packages once: to change either, start it again.
+`{home}` (the app's), `{your-home}`, `{sync}` and `{hostname}` are filled in, in `args` and the handlers.
+The keeper reads the list and the packages once: to change either, start it again.
 
 `[restarts]`, for all of them, by default:
 

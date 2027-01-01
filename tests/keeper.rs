@@ -72,6 +72,7 @@ impl World {
             assert_eq!(list.matches(&format!("{from}{}", if from.starts_with('~') { "\"" } else { "" })).count(), 1, "{from}");
             list = list.replace(&from, &to);
         }
+        list = list.replace("{your-home}", &w.dir.path().to_string_lossy());
         assert!(!list.lines().any(|l| !l.starts_with('#') && l.contains('~')), "nothing of yours: {list}");
         std::fs::write(w.at("keep.toml"), format!("{list}\n{more}")).unwrap();
         w
@@ -241,7 +242,7 @@ async fn the_commands() {
         tokio::time::sleep(Duration::from_millis(500)).await;
     }
     let events = w.ask(&["events", "agents"]).await;
-    for what in ["ntwk:agents/app.setup(", "theater:simple/runtime.spawn(", "ended: stopped", "keeper    asked to restart it", "keeper    up", "ntwk:agents/peers: calls from the keeper's host, answered"] {
+    for what in ["ntwk:agents/app.setup-runner(", "theater:simple/runtime.spawn(", "ended: stopped", "keeper    asked to restart it", "keeper    up", "ntwk:agents/peers: calls from the keeper's host, answered"] {
         assert!(events.contains(what), "{what}: {events}");
     }
     assert!(!events.contains("peers.tick"), "those are counted, not listed: {events}");

@@ -10,10 +10,12 @@ spawns = ["ntwk-node", "agent-core", "agent-runner"]
 home = "~/.local/share/ntwk-agents/runner"
 
 # Called on every start. Its name, its tmux socket ("": tmux's own), where agents' workspaces go
-# ("": beside their repos; else a full path), and what its node runs with
+# ("": beside their repos; else a full path), the folder its kinds of agents are in, whether agents may
+# run in containers (yes also takes "ntwk-agents-podman" in allowed_programs below), the file with the GitHub token
+# those get ("": ~/.config/ntwk-agents/github-token), and what its node runs with
 [app.agents.setup]
-call = "ntwk:agents/app.setup"
-args = ["{home}", "{sync}", "{hostname}", "", "", { file = "ntwk-node.toml" }]
+call = "ntwk:agents/app.setup-runner"
+args = ["{home}", "{sync}", "{hostname}", "", "", "{your-home}/.config/ntwk-agents/kinds", "no", "", { file = "ntwk-node.toml" }]
 
 # Listed in $NTWK_PEERS/agents while it's up, so terminals and one-shot commands find it
 [app.agents.peers]
@@ -39,7 +41,9 @@ type = "lifecycle"
 type = "runtime"
 [[app.agents.handler]]
 type = "filesystem"
-path = "{home}"
+# a handler has one path, so it's a folder with both its home and its kinds in it. The app hands on less: to its node
+# its store, to its runner the kinds, to read only, and to its core none
+path = "{your-home}"
 [[app.agents.handler]]
 type = "keys"
 # yours, the runner's, and its node's own, which that names itself (ntwk's docs/NODE-KEYS.md)
