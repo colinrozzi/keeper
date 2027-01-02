@@ -1,0 +1,18 @@
+[package]
+name = "keeper-fetcher"
+version = "0.1.0"
+edition = "2021"
+description = "Fetches one package for keeper, checks it, writes it, and ends"
+
+[workspace]
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+packr-guest = "0.26"
+ntwk-event = { git = "https://github.com/colinrozzi/ntwk", branch = "main" }
+
+[profile.release]
+opt-level = "s"
+lto = true

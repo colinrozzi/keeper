@@ -1,0 +1,10 @@
+[package]
+name = "keeper-machine-events"
+version = "0.1.0"
+edition = "2021"
+description = "What's said on a machine's ntwk, and what should run by it. No I/O"
+
+[workspace]
+
+[dependencies]
+ntwk-event = { git = "https://github.com/colinrozzi/ntwk", branch = "main" }

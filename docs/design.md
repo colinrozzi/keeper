@@ -1,6 +1,6 @@
 # keeper: a runtime, and a ntwk of commands
 
-A design, not built yet. Ticket t-6f29d2. It replaces what keeper is today (a list, read once, and a supervisor
+A design; its [first slice](#first-slice) is built, in [machine/](../machine). Ticket t-6f29d2. It replaces what keeper is today (a list, read once, and a supervisor
 that knows about ntwks).
 
 ## What Colin decided, 2026-12-31 and 2027-01-01
@@ -32,11 +32,11 @@ nodes of its own, is the actor's.
 
 ## The commands
 
-- **start**: an actor, as a package by its hash; its grants; its initial state (its configuration); its restart
+- **start**: an actor, as a package by its URL and hash; its grants; its initial state (its configuration); its restart
   policy. Its id is the event's.
 - **stop**: an actor that was started.
 - **collect**: an actor's chain, or its status, or the machine's (disk, memory, versions). The answer is an event
-  by keeper; a chain too big for an event goes into store-ntwk, and the event names its hash.
+  by keeper. Of a chain it has the last 1 MiB, which is what an event holds, and says how many events it left out.
 
 keeper writes what it did: started, died (why), restarted, stopped, gave up.
 
@@ -52,8 +52,14 @@ takes. There's no setup call after it, and keeper fills nothing in. An app that 
 
 ## Packages
 
-By their hash, from store-ntwk (so this follows store-ntwk on the fleet): keeper gets the bytes, checks them and
-spawns them. An actor's own spawns are its own packages (t-19be20): two apps can have two different `ntwk-node`s.
+A start names a URL, and the sha256 and size of what's there. keeper fetches it, and runs it only if both match.
+Where it's published is the publisher's: GitHub's releases, packs, or in time an http interface over store-ntwk.
+Colin, 2027-01-01: "I think I agree with what you said before, where the keeper just pulls from a url plus its
+sha256, so that we can publish it from github or packs or in the future, an http interface over store". So keeper
+doesn't follow store-ntwk, and neither packages nor chains go through it (on chains: "what do we think about not
+messing with the store at all. If its a large event, its a large event").
+
+An actor's own spawns are its own packages (t-19be20): two apps can have two different `ntwk-node`s.
 
 ## Decided with Colin, 2027-01-01 ("yes I agree, this is perfect")
 
@@ -73,5 +79,6 @@ spawns them. An actor's own spawns are its own packages (t-19be20): two apps can
 
 ## First slice
 
-On one fleet box: keeper following its machine's ntwk; start and stop of one actor by hash, with a restart policy
-and its initial state; collect of its chain.
+On one fleet box: keeper following its machine's ntwk; start and stop of one actor by URL and hash, with a restart
+policy and its initial state; collect of its chain, or its status. Ticket t-ffb054, in [machine/](../machine), beside
+today's keeper. Its actors spawn nothing, and have no keys, processes or http. Only the owner gives commands.

@@ -1,0 +1,18 @@
+[package]
+name = "keeper-example"
+version = "0.1.0"
+edition = "2021"
+description = "An actor for keeper to run: it answers on a port with what its state says"
+
+[workspace]
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+packr-guest = "0.26"
+theater-guest = { git = "https://github.com/colinrozzi/theater", branch = "main" }
+
+[profile.release]
+opt-level = "s"
+lto = true

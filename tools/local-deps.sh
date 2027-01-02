@@ -5,7 +5,8 @@
 #                               are there (cargo's [patch], in .cargo/config.toml, which git ignores)
 #   tools/local-deps.sh off     back to what the Cargo.locks pin
 #   tools/local-deps.sh args    while on: the arguments that give nix develop ../ntwk's wasms too, and
-#                               ../ntwk-agents, which the tests run
+#                               ../ntwk-agents, which the tests run. `args machine`: for machine/'s
+#                               flake, which has only ntwk
 #
 # While it's on, cargo writes the Cargo.locks without the patched crates' revisions: don't commit
 # them. `off` puts back the committed ones. ntwk-agents has the same script, but for
@@ -69,7 +70,7 @@ args)
     if is_on && [ -z "${NTWK_LOCAL_WASMS:-}" ] && grep -q '^\[patch."https://github.com/colinrozzi/ntwk"\]' $config; then
         echo "--override-input ntwk git+file:$(cd ../ntwk && pwd -P)"
     fi
-    if is_on && [ -d ../ntwk-agents ]; then
+    if is_on && [ "${2:-}" != machine ] && [ -d ../ntwk-agents ]; then
         echo "--override-input ntwk-agents git+file:$(cd ../ntwk-agents && pwd -P)"
     fi
     ;;

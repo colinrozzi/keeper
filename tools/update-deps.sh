@@ -3,20 +3,32 @@
 # wasms) has to be the revision Cargo.lock has; and the newest ntwk-agents, which the tests run. Then
 # build, test and commit.
 #
+#   tools/update-deps.sh            today's keeper's
+#   tools/update-deps.sh machine    machine/'s, whose ntwk is its own (machine/flake.nix)
+#
 # ntwk-agents has the same script, but for ntwk-agents in flake.lock.
 set -eu
 cd "$(dirname "$0")/.."
+part=${1:-}
 [ ! -f .cargo/config.toml ] || { echo "update-deps: tools/local-deps.sh off first" >&2; exit 1; }
-command -v cargo >/dev/null || exec nix develop "$PWD" -c "$PWD/tools/update-deps.sh"
+command -v cargo >/dev/null || exec nix develop "$PWD" -c "$PWD/tools/update-deps.sh" $part
 
-locks=$(git ls-files Cargo.lock '*/Cargo.lock')
+case $part in
+machine) locks=$(git ls-files 'machine/*Cargo.lock') ;;
+"") locks=$(git ls-files Cargo.lock '*/Cargo.lock' ':!machine') ;;
+*) sed -n '2,/^set /{/^set /d;s/^# \{0,1\}//;p;}' "$0" >&2; exit 2 ;;
+esac
 for l in $locks; do
     crates=$(awk -F '"' '/^name = / { n = $2 } /^source = "git\+https:\/\/github.com\/colinrozzi\// { print n }' "$l")
     # shellcheck disable=SC2086
     [ -z "$crates" ] || (cd "$(dirname "$l")" && cargo update -q $crates)
 done
 # --refresh: nix otherwise remembers for an hour where main was
-nix flake update --refresh ntwk ntwk-agents
+if [ "$part" = machine ]; then
+    nix flake update --flake "$PWD/machine" --refresh ntwk
+else
+    nix flake update --refresh ntwk ntwk-agents
+fi
 
 for repo in theater ntwk; do
     revs=$(cat $locks | sed -n "s|^source = \"git+https://github.com/colinrozzi/$repo[?#].*#\{0,1\}\([0-9a-f]\{40\}\)\"$|\1|p" | sort -u)
