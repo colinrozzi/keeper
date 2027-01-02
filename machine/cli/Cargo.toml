@@ -1,0 +1,17 @@
+[package]
+name = "keeper-machine-cli"
+version = "0.1.0"
+edition = "2021"
+description = "Signs the owner's commands to a machine, for keeper-machine's command line"
+
+[workspace]
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+packr-guest = "0.26"
+
+[profile.release]
+opt-level = "s"
+lto = true

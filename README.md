@@ -4,7 +4,9 @@ Keeps an ntwk machine's long-lived apps up: one Theater runtime per machine, wit
 starts each app on its list and starts it again when it dies. So at least one node of each kind of
 state machine is always up here, and a one-shot command always has someone to sync with.
 
-Status: a first version, with one app: an agent runner (ntwk-agents).
+Status: a first version, with one app: an agent runner (ntwk-agents). What replaces it is beside it, in
+[machine/](machine/README.md): one ntwk per machine, whose commands start and stop actors
+([docs/design.md](docs/design.md)). Until the apps have moved there, both are here.
 
 ```text
 keeper (one runtime per machine; launchd or systemd starts it)
@@ -175,6 +177,7 @@ examples/  keep.toml
 tests/     a keeper with ntwk-agents' app, real tmux on a socket of the test's own, and test homes
            install.sh, the install on a clean machine, in docker
 install.sh installs a release
+machine/   the keeper to come, with a README of its own
 ```
 
 ## Building
@@ -210,7 +213,8 @@ git tag v0.1.0 && git push origin v0.1.0
 
 [release.yml](.github/workflows/release.yml) runs the tests, builds `keeper-linux-x86_64` (static, with
 musl) and `keeper-darwin-aarch64`, tries the install on Debian 11 and Ubuntu 24.04, and if all of that
-went well makes the release, with each binary's `.sha256`. A pull request does all but the release.
+went well makes the release, with each binary's `.sha256`. Beside them go `keeper-machine-<platform>` and
+`keeper-example.wasm`, a package to try it with. A pull request does all but the release.
 `tests/install.sh debian:11 <folder>` is the install's test, with docker.
 
 Its tests compile only what's here: the dependencies are `.#ci-deps`, a derivation, which `tools/ci-cargo.sh` puts in

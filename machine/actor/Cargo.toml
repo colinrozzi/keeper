@@ -1,0 +1,20 @@
+[package]
+name = "keeper-machine-actor"
+version = "0.1.0"
+edition = "2021"
+description = "keeper: runs the actors its machine's ntwk says to, and says there what became of them"
+
+[workspace]
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+packr-guest = "0.26"
+theater-guest = { git = "https://github.com/colinrozzi/theater", branch = "main" }
+ntwk-event = { git = "https://github.com/colinrozzi/ntwk", branch = "main" }
+keeper-machine-events = { path = "../events" }
+
+[profile.release]
+opt-level = "s"
+lto = true

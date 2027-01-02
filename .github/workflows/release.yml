@@ -1,7 +1,7 @@
 name: release
 
-# A pushed tag, vX.Y.Z, builds keeper for Linux x86_64 and macOS aarch64 and puts both on a GitHub
-# release of that name, where install.sh gets them. It's made last, when the tests pass, both are
+# A pushed tag, vX.Y.Z, builds keeper and keeper-machine for Linux x86_64 and macOS aarch64 and puts them on
+# a GitHub release of that name, where install.sh gets keeper, with machine/'s example package. It's made last, when the tests pass, both are
 # built, and the install works on Debian 11 and Ubuntu 24.04: so a release always has all its files.
 #
 # A pull request does all of that but the release, with the files as the run's artifacts.
@@ -33,7 +33,25 @@ jobs:
         run: nix develop .#ci -c sh -c 'cd actor && cargo build --release --locked --target wasm32-unknown-unknown'
       - run: nix develop .#ci -c tools/ci-cargo.sh test --release --locked
 
-  # The packages the binary embeds, which are the same for every platform: the keeper actor, and
+  # machine/'s. Its dependencies aren't in ci-deps: a run with a new Cargo.lock compiles them
+  test-machine:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/nix
+        with:
+          cache-password: ${{ secrets.NIX_CACHE_PASSWORD }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            machine
+            machine/events
+      - name: What the binary embeds
+        run: LOCKED=--locked nix develop ./machine -c machine/build.sh --in-shell wasms
+      - run: nix develop ./machine -c sh -c 'cd machine/events && cargo test --locked'
+      - run: nix develop ./machine -c sh -c 'cd machine && cargo test --release --locked'
+
+  # The packages the binaries embed, which are the same for every platform: their actors, and
   # ntwk's from its flake, at flake.lock's revision
   wasms:
     runs-on: ubuntu-24.04
@@ -41,21 +59,35 @@ jobs:
       - uses: actions/checkout@v4
       - name: The tag is Cargo.toml's version
         if: github.ref_type == 'tag'
-        run: grep -qx "version = \"${GITHUB_REF_NAME#v}\"" Cargo.toml
+        run: for f in Cargo.toml machine/Cargo.toml; do grep -qx "version = \"${GITHUB_REF_NAME#v}\"" $f; done
       - uses: ./.github/actions/nix
         with:
           cache-password: ${{ secrets.NIX_CACHE_PASSWORD }}
-      - name: Build the actor, and get ntwk's
+      - name: Build the actors, and get ntwk's
         run: |
           nix develop -c sh -eu -c '
             [ -z "$NTWK_MISMATCH" ] || { echo "$NTWK_MISMATCH"; exit 1; }
             mkdir wasms
             (cd actor && cargo build --release --locked --target wasm32-unknown-unknown)
             cp actor/target/wasm32-unknown-unknown/release/keeper_actor.wasm "$NTWK_WASMS"/*.wasm wasms'
+          # machine/'s, with an ntwk of its own
+          nix develop ./machine -c sh -eu -c '
+            LOCKED=--locked machine/build.sh --in-shell wasms
+            mkdir wasms/machine-ntwk dist
+            cp -r machine/build wasms/machine
+            cp "$NTWK_WASMS"/*.wasm wasms/machine-ntwk
+            cp machine/build/keeper-example.wasm dist
+            cd dist && sha256sum keeper-example.wasm > keeper-example.wasm.sha256'
       - uses: actions/upload-artifact@v4
         with:
           name: wasms
           path: wasms/
+          if-no-files-found: error
+      # a package for keeper-machine to run, on the release as any other would be
+      - uses: actions/upload-artifact@v4
+        with:
+          name: keeper-example
+          path: dist/
           if-no-files-found: error
 
   build:
@@ -70,7 +102,7 @@ jobs:
     runs-on: ${{ matrix.runs-on }}
     env:
       TARGET: ${{ matrix.target }}
-      FILE: keeper-${{ matrix.platform }}
+      FILES: keeper-${{ matrix.platform }} keeper-machine-${{ matrix.platform }}
       CC_x86_64_unknown_linux_musl: musl-gcc
       MACOSX_DEPLOYMENT_TARGET: "11.0"
     steps:
@@ -90,30 +122,40 @@ jobs:
           key: ${{ matrix.target }}
       - name: Build
         run: |
-          # where src/lib.rs embeds it from
+          # where src/lib.rs and machine/src/ embed them from
           install -d actor/target/wasm32-unknown-unknown/release
           cp wasms/keeper_actor.wasm actor/target/wasm32-unknown-unknown/release/
+          cp -r wasms/machine machine/build
           NTWK_WASMS="$PWD/wasms" cargo build --release --locked --target "$TARGET"
+          # in the same target/: most of their dependencies are the same
+          NTWK_WASMS="$PWD/wasms/machine-ntwk" cargo build --release --locked --target "$TARGET" --manifest-path machine/Cargo.toml --target-dir target
           mkdir dist
-          cp "target/$TARGET/release/keeper" "dist/$FILE"
+          cp "target/$TARGET/release/keeper" "dist/keeper-${{ matrix.platform }}"
+          cp "target/$TARGET/release/keeper-machine" "dist/keeper-machine-${{ matrix.platform }}"
       - name: Check it's static
         if: runner.os == 'Linux'
         run: |
-          strip "dist/$FILE"
-          file "dist/$FILE"
-          if readelf -lW "dist/$FILE" | grep INTERP; then exit 1; fi
-          if readelf -dW "dist/$FILE" | grep NEEDED; then exit 1; fi
+          for f in $FILES; do
+            strip "dist/$f"
+            file "dist/$f"
+            if readelf -lW "dist/$f" | grep INTERP; then exit 1; fi
+            if readelf -dW "dist/$f" | grep NEEDED; then exit 1; fi
+          done
       - name: Check it links only the system's libraries
         if: runner.os == 'macOS'
         run: |
-          otool -L "dist/$FILE"
-          if otool -L "dist/$FILE" | tail -n +2 | awk '{print $1}' | grep -v -E '^(/usr/lib/|/System/Library/)'; then exit 1; fi
+          for f in $FILES; do
+            otool -L "dist/$f"
+            if otool -L "dist/$f" | tail -n +2 | awk '{print $1}' | grep -v -E '^(/usr/lib/|/System/Library/)'; then exit 1; fi
+          done
       - name: It runs, and its sha256
         working-directory: dist
         run: |
-          test "$("./$FILE" version)" = "$KEEPER_VERSION"
-          if command -v sha256sum >/dev/null; then sha256sum "$FILE"; else shasum -a 256 "$FILE"; fi > "$FILE.sha256"
-          shasum -a 256 -c "$FILE.sha256"
+          for f in $FILES; do
+            test "$("./$f" version)" = "$KEEPER_VERSION"
+            if command -v sha256sum >/dev/null; then sha256sum "$f"; else shasum -a 256 "$f"; fi > "$f.sha256"
+            shasum -a 256 -c "$f.sha256"
+          done
       - uses: actions/upload-artifact@v4
         with:
           name: keeper-${{ matrix.platform }}
@@ -136,7 +178,7 @@ jobs:
       - run: tests/install.sh ${{ matrix.image }} dist
 
   release:
-    needs: [test, build, install]
+    needs: [test, test-machine, build, install]
     if: github.event_name == 'push' && github.ref_type == 'tag'
     runs-on: ubuntu-24.04
     permissions:

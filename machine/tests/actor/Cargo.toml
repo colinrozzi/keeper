@@ -1,0 +1,18 @@
+[package]
+name = "keeper-test-actor"
+version = "0.1.0"
+edition = "2021"
+description = "An actor that goes wrong as its state says, for the tests"
+
+[workspace]
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+packr-guest = "0.26"
+theater-guest = { git = "https://github.com/colinrozzi/theater", branch = "main" }
+
+[profile.release]
+opt-level = "s"
+lto = true
